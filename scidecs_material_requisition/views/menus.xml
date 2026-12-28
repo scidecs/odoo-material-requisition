@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_scidecs_material_requisition_root" name="Material Requests" sequence="90"
+              web_icon="scidecs_material_requisition,static/description/icon.png"/>
+</odoo>
