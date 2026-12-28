@@ -115,7 +115,11 @@ class MatreqSupply(models.TransientModel):
         when = fields.Datetime.to_datetime(max(request.date_needed, fields.Date.context_today(self)))
         moves = []
         for line, qty in todo:
-            values = {"product_id": line.product_id.id, "product_uom_qty": qty, unit: line.uom_id.id, "location_id": source.id, "location_dest_id": target.id,
+            # In the product's own unit where that is exact: a dozen handed over in three parts of 4 pieces is a dozen, not 0.99.
+            own = line.uom_id._compute_quantity(qty, line.product_id.uom_id, rounding_method="HALF-UP")
+            exact = line._compare(line.product_id.uom_id._compute_quantity(own, line.uom_id, round=False), qty) == 0
+            qty, uom = (own, line.product_id.uom_id) if exact else (qty, line.uom_id)
+            values = {"product_id": line.product_id.id, "product_uom_qty": qty, unit: uom.id, "location_id": source.id, "location_dest_id": target.id,
                       "company_id": request.company_id.id, "origin": request.name, "date": when, "matreq_line_id": line.id}
             if "name" in env["stock.move"]._fields:
                 values["name"] = line.product_id.display_name
@@ -141,10 +145,12 @@ class MatreqSupply(models.TransientModel):
         for rec in wanted:
             groups[rec.vendor_id, rec.line_id.place_id.warehouse_id] |= rec
         for (vendor, warehouse), items in groups.items():
+            # First the vendor, so that Odoo fills in terms, taxes, currency and buyer. Then the items.
             order = orders.with_company(self.company_id).create({
                 "partner_id": vendor.id, "company_id": self.company_id.id, "picking_type_id": warehouse.in_type_id.id,
-                "origin": ", ".join(sorted(set(items.line_id.request_id.mapped("name")))),
-                "order_line": [(0, 0, {"product_id": rec.line_id.product_id.id, "product_qty": rec.buy, unit: rec.line_id.uom_id.id, "matreq_line_id": rec.line_id.id}) for rec in items]})
+                "origin": ", ".join(sorted(set(items.line_id.request_id.mapped("name"))))})
+            order.onchange_partner_id()
+            order.write({"order_line": [(0, 0, {"product_id": rec.line_id.product_id.id, "product_qty": rec.buy, unit: rec.line_id.uom_id.id, "matreq_line_id": rec.line_id.id}) for rec in items]})
             orders |= order
         return orders
 

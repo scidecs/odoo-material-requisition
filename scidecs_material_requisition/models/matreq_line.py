@@ -3,8 +3,8 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import float_compare
 
-from .compat import QTY_DIGITS, check_access, move_uom_field, purchase_uom_field, refuse_values, same_kind_of_unit, without_defaults
-from .matreq_request import OPEN, STORE
+from .compat import QTY_DIGITS, STORE, check_access, move_uom_field, purchase_uom_field, refuse_values, same_kind_of_unit, without_defaults
+from .matreq_request import OPEN
 
 OWN_STEPS = {"closed", "close_reason", "move_ids", "purchase_line_ids"}
 
@@ -62,7 +62,8 @@ class MatreqLine(models.Model):
     def _compute_uom_id(self):
         unit = self.env.ref("uom.product_uom_unit", raise_if_not_found=False)
         for line in self:
-            if line.product_id and not (line.uom_id and same_kind_of_unit(line.uom_id, line.product_id.uom_id) and line._origin.product_id):
+            # On a saved item the unit stays if it fits: "2 dozen" in plain words are still 2 dozen after the store picked the product.
+            if line.product_id and not (line.uom_id and line._origin.uom_id and same_kind_of_unit(line.uom_id, line.product_id.uom_id)):
                 line.uom_id = line.product_id.uom_id
             elif not line.uom_id:
                 line.uom_id = unit
@@ -86,21 +87,43 @@ class MatreqLine(models.Model):
         for line in self:
             moves = line.move_ids.filtered(lambda move: move.state != "cancel" and not move.origin_returned_move_id)
             done = moves.filtered(lambda move: move.state == "done")
-            total = lambda some, name: sum(move[unit]._compute_quantity(move[name], line.uom_id, rounding_method="HALF-UP") for move in some)
+            total = lambda some, name: sum(move[unit]._compute_quantity(move[name], line.uom_id, round=False) for move in some)
             line.qty_issued = total(done, "quantity")
             line.qty_moving = total(moves - done, "product_uom_qty")
             line.qty_reserved = total(moves - done, "quantity")
 
-    @api.depends("uom_id", "purchase_line_ids.order_id.state", "purchase_line_ids.product_qty", "purchase_line_ids.qty_received", "purchase_line_ids.date_planned")
+    @api.depends("uom_id", "purchase_line_ids.order_id.state", "purchase_line_ids.product_qty", "purchase_line_ids.qty_received", "purchase_line_ids.date_planned",
+                 "purchase_line_ids.move_ids.state", "purchase_line_ids.move_ids.quantity", "purchase_line_ids.move_ids.product_uom_qty",
+                 "purchase_line_ids.move_ids.move_dest_ids.state", "purchase_line_ids.move_ids.move_dest_ids.quantity",
+                 "purchase_line_ids.move_ids.move_dest_ids.move_dest_ids.state", "purchase_line_ids.move_ids.move_dest_ids.move_dest_ids.quantity")
     def _compute_purchases(self):
         unit = purchase_uom_field(self.env)
         for line in self:
             bought = line.purchase_line_ids.filtered(lambda rec: rec.order_id.state != "cancel")
-            total = lambda some, value: sum(rec[unit]._compute_quantity(value(rec), line.uom_id, rounding_method="HALF-UP") for rec in some)
-            line.qty_bought = total(bought, lambda rec: rec.product_qty)
-            line.qty_incoming = total(bought, lambda rec: max(rec.product_qty - rec.qty_received, 0.0))
-            open_days = [rec.date_planned for rec in bought if rec.order_id.state in ("purchase", "done") and rec.qty_received < rec.product_qty and rec.date_planned]
+            line.qty_bought = sum(rec[unit]._compute_quantity(rec.product_qty, line.uom_id, round=False) for rec in bought)
+            coming = {rec: line._coming(rec) for rec in bought}
+            line.qty_incoming = sum(coming.values())
+            open_days = [rec.date_planned for rec in bought if rec.order_id.state in ("purchase", "done") and coming[rec] > 0 and rec.date_planned]
             line.expected_on = min(open_days) if open_days else False
+
+    def _coming(self, purchase_line):
+        """What was bought and is not on the shelves yet. Counted from the receipts, because a vendor may deliver less for good,
+        and because in a store with receipt steps the goods are not there before they are put away."""
+        if purchase_line.order_id.state not in ("purchase", "done"):
+            return purchase_line[purchase_uom_field(self.env)]._compute_quantity(purchase_line.product_qty, self.uom_id, round=False)
+        unit, shelves = move_uom_field(self.env), self.request_id.place_id.warehouse_id.lot_stock_id
+        total = lambda some, name: sum(move[unit]._compute_quantity(move[name], self.uom_id, round=False) for move in some)
+        on_shelves = lambda move: (move.location_dest_id.parent_path or "").startswith(shelves.parent_path or "-")
+        receipts = purchase_line.move_ids.filtered(lambda move: move.state != "cancel" and move.location_dest_id.usage != "supplier" and not move.origin_returned_move_id)
+        received = receipts.filtered(lambda move: move.state == "done")
+        waiting, step, seen = 0.0, received.filtered(lambda move: not on_shelves(move)), self.env["stock.move"]
+        if step:
+            waiting, seen = total(step, "quantity"), received
+            while step:
+                step = step.move_dest_ids - seen
+                seen |= step
+                waiting -= total(step.filtered(lambda move: move.state == "done" and on_shelves(move)), "quantity")
+        return total(receipts - received, "product_uom_qty") + max(waiting, 0.0)
 
     @api.depends("state", "closed", "quantity", "qty_issued", "qty_moving", "qty_reserved", "qty_incoming", "expected_on")
     def _compute_stage(self):
@@ -140,6 +163,8 @@ class MatreqLine(models.Model):
                 raise ValidationError(self.env._("%(product)s can't be counted in %(unit)s.", product=line.product_id.display_name, unit=line.uom_id.name))
             if line.product_id.type == "service":
                 raise ValidationError(self.env._("%s is a service, and nothing the store can hand out.", line.product_id.display_name))
+            if "is_kits" in line.product_id._fields and line.sudo().product_id.is_kits:
+                raise ValidationError(self.env._("%s is a kit. Ask for its parts instead.", line.product_id.display_name))
 
     def _check_change(self, names):
         """Who may still change what: the person who asked until it is sent, the approver the quantity, the store the product."""
@@ -147,6 +172,10 @@ class MatreqLine(models.Model):
             request = line.request_id
             if request.can_edit or (request.can_approve and names <= {"quantity", "sequence"}):
                 continue
+            # Somebody in the store can't change what was approved for themselves, only pick the product for their own words.
+            own = request.approver_id and self.env.user in request.requester_id | request.sent_by_id
+            if own and (line.product_id or not names <= {"product_id", "uom_id", "sequence"}):
+                raise UserError(self.env._("%s was approved as it is. Make a new request for something else.", line.display_name or request.name))
             if request.can_supply and not line.closed and names <= {"quantity", "product_id", "uom_id", "sequence"} and not line.sudo().move_ids and not line.sudo().purchase_line_ids:
                 continue
             raise UserError(self.env._("%s can't be changed any more.", line.display_name or request.name))
@@ -172,7 +201,8 @@ class MatreqLine(models.Model):
         for line in self.filtered(lambda rec: rec.id in before and rec.state != "draft"):
             now = (line.display_name, line.quantity, line.uom_id.name)
             if now != before[line.id]:
-                line.request_id._tell(self.env._("Changed: %(before)s is now %(after)s.", before="%s, %g %s" % before[line.id], after="%s, %g %s" % now))
+                line.request_id._tell(self.env._("Changed: %(before)s is now %(after)s.", before="%s, %g %s" % before[line.id], after="%s, %g %s" % now),
+                                      approver=line.state in OPEN)
         return result
 
     def unlink(self):

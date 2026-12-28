@@ -2,11 +2,9 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from .compat import check_access, lock_new_items, refuse_values, use_new_icons, without_defaults
+from .compat import MANAGER, STORE, check_access, lock_new_items, refuse_values, use_new_icons, without_defaults
 
-STORE = "scidecs_material_requisition.group_matreq_store"
-MANAGER = "scidecs_material_requisition.group_matreq_manager"
-OWN_STEPS = {"name", "state", "asked_on", "approver_id", "decided_by_id", "decided_on", "refuse_reason"}
+OWN_STEPS = {"name", "state", "asked_on", "sent_by_id", "approver_id", "decided_by_id", "decided_on", "refuse_reason"}
 OPEN = ("approved", "supply")
 
 
@@ -22,9 +20,9 @@ class MatreqRequest(models.Model):
     state = fields.Selection([("draft", "Draft"), ("submitted", "To Approve"), ("approved", "To Supply"), ("supply", "Being Supplied"), ("done", "Done"),
                               ("refused", "Refused"), ("cancelled", "Cancelled")], string="Status", default="draft", required=True, readonly=True, copy=False,
                              tracking=True, index=True)
-    requester_id = fields.Many2one("res.users", string="Asked by", required=True, index=True, default=lambda self: self.env.user, domain=[("share", "=", False)])
+    requester_id = fields.Many2one("res.users", string="Asked by", required=True, index=True, copy=False, default=lambda self: self.env.user, domain=[("share", "=", False)])
     place_id = fields.Many2one("matreq.place", string="Place", required=True, index=True, ondelete="restrict", tracking=True, default=lambda self: self._default_place(),
-                               domain="[('company_id', 'in', allowed_company_ids)]", help="Where the material is used.")
+                               domain="[('company_id', 'in', allowed_company_ids), ('may_ask', '=', True)]", help="Where the material is used.")
     company_id = fields.Many2one(related="place_id.company_id", store=True, index=True)
     date_needed = fields.Date(string="Needed on", required=True, default=fields.Date.context_today, tracking=True)
     priority = fields.Selection([("0", "Normal"), ("1", "Urgent")], default="0")
@@ -32,6 +30,7 @@ class MatreqRequest(models.Model):
     line_ids = fields.One2many("matreq.line", "request_id", string="Items", copy=True)
     line_count = fields.Integer(compute="_compute_line_count", string="Items ", store=True)
     asked_on = fields.Datetime(readonly=True, copy=False)
+    sent_by_id = fields.Many2one("res.users", string="Sent by", readonly=True, copy=False)
     approver_id = fields.Many2one("res.users", string="Approver", readonly=True, copy=False, index=True)
     decided_by_id = fields.Many2one("res.users", string="Decided by", readonly=True, copy=False)
     decided_on = fields.Datetime(readonly=True, copy=False)
@@ -50,8 +49,8 @@ class MatreqRequest(models.Model):
         places = self.env["matreq.place"]
         companies = [("company_id", "in", self.env.companies.ids)]
         own = places.search(companies + [("member_ids", "in", self.env.uid)], limit=1)
-        last = own or self.search(companies + [("requester_id", "=", self.env.uid), ("place_id.active", "=", True)], order="id desc", limit=1).place_id
-        some = last or places.search(companies, limit=2)
+        last = own or self.search(companies + [("requester_id", "=", self.env.uid), ("place_id.active", "=", True)], order="id desc", limit=1).place_id.filtered("may_ask")
+        some = last or places.search(companies + [("may_ask", "=", True)], limit=2)
         return some if len(some) == 1 else places
 
     @api.depends("line_ids")
@@ -59,7 +58,7 @@ class MatreqRequest(models.Model):
         for request in self:
             request.line_count = len(request.line_ids)
 
-    @api.depends("state", "approver_id", "requester_id")
+    @api.depends("state", "approver_id", "requester_id", "sent_by_id", "place_id.approver_id")
     @api.depends_context("uid")
     def _compute_can(self):
         user = self.env.user
@@ -72,8 +71,9 @@ class MatreqRequest(models.Model):
             request.can_edit = request.state == "draft" and mine
 
     def _may_decide(self, user):
-        """The approver, or a manager in the approver's place. Nobody decides about an own request."""
-        return self.requester_id != user and (self.approver_id == user or user.has_group(MANAGER))
+        """The approver, or a manager in the approver's place. Nobody decides about a request they asked for or sent."""
+        self.ensure_one()
+        return user not in self.requester_id | self.sent_by_id and (user in self.approver_id | self.sudo().place_id.approver_id or user.has_group(MANAGER))
 
     def _compute_documents(self):
         for request in self:
@@ -96,6 +96,7 @@ class MatreqRequest(models.Model):
             self = without_defaults(self, OWN_STEPS)
         requests = super().create(vals_list)
         requests._check_requester()
+        requests._check_place()
         for request in requests.filtered(lambda rec: rec.name == "/"):
             request.sudo().name = self.env["ir.sequence"].sudo().with_company(request.company_id).next_by_code("matreq.request") or "/"
         return requests
@@ -110,7 +111,15 @@ class MatreqRequest(models.Model):
         result = super().write(vals)
         if "requester_id" in vals:
             self._check_requester()
+        if "place_id" in vals:
+            self._check_place()
         return result
+
+    def _check_place(self):
+        """The people of a place are the ones its approver knows, so others can't ask in its name."""
+        for request in self:
+            if not self.env.su and not request.place_id.may_ask:
+                raise UserError(self.env._("You are not one of the people of %s. Choose another place.", request.place_id.name))
 
     def _check_requester(self):
         if not self.env.su and any(request.requester_id != self.env.user for request in self) and not self.env.user.has_group(STORE):
@@ -132,11 +141,11 @@ class MatreqRequest(models.Model):
     def _mine_or_store(self, request):
         return request.requester_id == self.env.user or self.env.user.has_group(STORE)
 
-    def _tell(self, body):
-        """A message to the person who asked, unless that person did it."""
+    def _tell(self, body, approver=False):
+        """A message to the person who asked, unless that person did it, and to the approver if something approved has changed."""
         self.ensure_one()
-        person = self.requester_id.partner_id if self.requester_id != self.env.user else self.env["res.partner"]
-        self.sudo().message_post(body=body, partner_ids=person.ids, author_id=self.env.user.partner_id.id, subtype_xmlid="mail.mt_note")
+        people = (self.requester_id | (self.approver_id if approver else self.requester_id)) - self.env.user
+        self.sudo().message_post(body=body, partner_ids=people.partner_id.ids, author_id=self.env.user.partner_id.id, subtype_xmlid="mail.mt_note")
 
     # ------------------------------------------------------------------ steps
     def action_submit(self):
@@ -144,10 +153,13 @@ class MatreqRequest(models.Model):
         for request in self:
             if not request.line_ids:
                 raise UserError(self.env._("Add at least one item."))
-            approver = request.place_id.sudo().approver_id.filtered("active")
-            request.sudo().write({"asked_on": fields.Datetime.now(), "approver_id": approver.id, "decided_by_id": False, "decided_on": False, "refuse_reason": False,
-                                  "state": "submitted" if approver and approver != request.requester_id else "approved"})
-            if request.state == "submitted":
+            approver = request.place_id.sudo().with_context(active_test=False).approver_id
+            free = not approver or approver == self.env.user
+            request.sudo().write({"asked_on": fields.Datetime.now(), "sent_by_id": self.env.uid, "approver_id": approver.id, "refuse_reason": False,
+                                  "decided_by_id": self.env.uid if approver and free else False, "decided_on": fields.Datetime.now() if approver and free else False,
+                                  "state": "approved" if free else "submitted"})
+            # An approver who has left can't be asked: the request waits for a manager, and is not let through.
+            if request.state == "submitted" and approver.active:
                 request.sudo().activity_schedule("mail.mail_activity_data_todo", user_id=approver.id, summary=self.env._("Approve material request"))
         return True
 
@@ -194,6 +206,7 @@ class MatreqRequest(models.Model):
             if request.sudo().line_ids.move_ids or request.sudo().line_ids.purchase_line_ids:
                 raise UserError(self.env._("The store already worked on %s. Make a copy instead.", request.name))
             request.sudo().state = "draft"
+            request.sudo().line_ids.write({"closed": False, "close_reason": False})
         return True
 
     def _close_activities(self):
@@ -212,7 +225,7 @@ class MatreqRequest(models.Model):
                 state = "done"
             else:
                 state = "supply" if moving else "approved"
-            if state != request.state and not (request.state == "done" and state == "supply"):
+            if state != request.state:
                 request.state = state
                 if state == "done":
                     request._tell(self.env._("Everything on this request is settled."))

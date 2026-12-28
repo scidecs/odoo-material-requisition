@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo.exceptions import AccessError, UserError
 from odoo.fields import Command
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import Form, TransactionCase, tagged
 
 from .common import MatreqMixin
 
@@ -241,3 +241,118 @@ class TestMatreqSupply(MatreqMixin, TransactionCase):
         request = self._request((self.bolt, 1))
         request.with_user(self.keeper).write({"date_needed": self._day(3), "priority": "1", "line_ids": [Command.update(request.line_ids.id, {"quantity": 2})]})
         self.assertEqual((request.line_ids.quantity, request.priority), (2, "1"))
+
+    def test_only_what_was_picked_leaves(self):
+        """Two items set aside, one ticked: the other one stays on a backorder."""
+        self._stock(self.bolt, 5)
+        self._stock(self.paint, 5)
+        request = self._request((self.bolt, 2), (self.paint, 2))
+        self._supply(request)
+        picking = request.sudo().line_ids.move_ids.picking_id.with_user(self.keeper)
+        picking.move_ids.filtered(lambda move: move.product_id == self.bolt).picked = True
+        picking.with_context(skip_backorder=True).button_validate()
+        self.assertEqual((request.line_ids.mapped("stage"), request.state, self._left(self.paint)), (["done", "ready"], "supply", 5))
+
+    def test_return_window(self):
+        if "stock.return.picking" not in self.env:
+            self.skipTest("Odoo 20 has no return window")
+        self._stock(self.bolt, 5)
+        request = self._request((self.bolt, 5))
+        self._supply(request)
+        picking = request.sudo().line_ids.move_ids.picking_id
+        self._hand_over(picking)
+        with Form(self.env["stock.return.picking"].with_context(active_id=picking.id, active_ids=picking.ids, active_model="stock.picking")) as form:
+            with form.product_return_moves.edit(0) as line:
+                line.quantity = 2
+        window = form.save() if form.id is None else form.record if hasattr(form, "record") else self.env["stock.return.picking"].browse(form.id)
+        self.assertEqual(window.product_return_moves.mapped("quantity"), [2], "Odoo offers the goods for return")
+
+    def test_receipt_in_two_steps_is_not_bought_twice(self):
+        self.store.reception_steps = "two_steps"
+        request = self._request((self.bolt, 10))
+        self._supply(request)
+        order = request.sudo().line_ids.purchase_line_ids.order_id
+        self._receive(order)
+        line = request.line_ids
+        self.assertEqual((line.qty_incoming, line.stage), (10, "order"), "Received, but not on the shelves yet")
+        self.assertEqual(self._open(request, self.buyer).line_ids.missing, 0)
+        away = order.order_line.move_ids.move_dest_ids
+        self.assertTrue(away)
+        away.picking_id.action_assign()
+        away.write({"quantity": 10, "picked": True})
+        away.picking_id.button_validate()
+        self.assertEqual((line.qty_incoming, line.qty_reserved, line.stage), (0, 10, "ready"))
+
+    def test_vendor_delivers_less(self):
+        request = self._request((self.bolt, 10))
+        self._supply(request)
+        order = request.sudo().line_ids.purchase_line_ids.order_id
+        order.button_confirm()
+        order.order_line.move_ids.write({"quantity": 6, "picked": True})
+        order.picking_ids.with_context(skip_backorder=True, picking_ids_not_to_backorder=order.picking_ids.ids).button_validate()
+        line = request.line_ids
+        self.assertEqual((line.qty_reserved, line.qty_incoming, line.expected_on, line.stage), (6, 0, False, "wait"))
+        self.assertEqual(self._open(request, self.buyer).line_ids.missing, 4)
+
+    def test_merged_quotations_keep_the_link(self):
+        if not hasattr(type(self.env["purchase.order"]), "_prepare_grouped_data"):
+            self.skipTest("Odoo 17 can't merge quotations")
+        first, second = self._request((self.bolt, 3)), self._request((self.bolt, 4), (self.bolt, 5))
+        self._supply(first)
+        self._supply(second)
+        orders = (first | second).sudo().line_ids.purchase_line_ids.order_id
+        self.assertEqual(len(orders), 2)
+        days = {line.matreq_line_id: line.date_planned for line in orders.order_line}
+        orders.with_user(self.buyer).action_merge()
+        self.assertEqual((first | second).line_ids.mapped("qty_bought"), [3, 4, 5])
+        kept = (first | second).sudo().line_ids.purchase_line_ids
+        self.assertEqual((len(kept.order_id), {line.matreq_line_id: line.date_planned for line in kept}), (1, days))
+
+    def test_order_gets_the_terms_of_the_vendor(self):
+        self.vendor.write({"property_supplier_payment_term_id": self.env.ref("account.account_payment_term_30days").id, "buyer_id": self.keeper.id})
+        request = self._request((self.bolt, 1))
+        self._supply(request)
+        order = request.sudo().line_ids.purchase_line_ids.order_id
+        self.assertEqual((order.payment_term_id, order.user_id, order.order_line.price_unit), (self.vendor.property_supplier_payment_term_id, self.keeper, 2))
+
+    def test_corrected_transfer(self):
+        self._stock(self.bolt, 5)
+        request = self._request((self.bolt, 5))
+        self._supply(request)
+        picking = request.sudo().line_ids.move_ids.picking_id
+        self._hand_over(picking)
+        self.assertEqual(request.state, "done")
+        picking.move_ids.move_line_ids.quantity = 2
+        self.assertEqual((request.line_ids.qty_issued, request.line_ids.stage, request.state), (2, "part", "approved"))
+
+    def test_move_deleted(self):
+        self._stock(self.bolt, 5)
+        request = self._request((self.bolt, 5))
+        self._supply(request)
+        move = request.sudo().line_ids.move_ids
+        move._do_unreserve()
+        move.state = "draft"
+        move.unlink()
+        self.assertEqual((request.state, request.line_ids.stage), ("approved", "todo"))
+
+    def test_three_thirds_are_one(self):
+        self._stock(self.bolt, 20)
+        request = self._request((self.bolt, 1), submit=False)
+        request.line_ids.uom_id = self.dozen
+        request.action_submit()
+        self._supply(request)
+        for _part in range(3):
+            picking = request.sudo().line_ids.move_ids.picking_id.filtered(lambda rec: rec.state != "done")
+            move = picking.move_ids
+            move.move_line_ids.unlink()
+            move.write({"move_line_ids": [Command.create({"product_id": self.bolt.id, "quantity": 4, "picked": True, "location_id": move.location_id.id, "location_dest_id": move.location_dest_id.id,
+                                                           "picking_id": picking.id, ("product_uom_id" if "product_uom_id" in self.env["stock.move.line"]._fields else "uom_id"): self.unit.id})]})
+            picking.with_context(skip_backorder=True).button_validate()
+        self.assertEqual((self._left(self.bolt), request.line_ids.stage, request.state), (8, "done", "done"))
+
+    def test_closed_item_opens_again_with_the_draft(self):
+        request = self._request((self.bolt, 1), (self.paint, 1))
+        request.line_ids[1].with_user(self.keeper)._close("Not now")
+        request.action_cancel()
+        request.action_draft()
+        self.assertEqual(request.line_ids.mapped("closed"), [False, False])

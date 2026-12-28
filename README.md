@@ -22,7 +22,8 @@ Every employee can ask for material without a role. Give *Storekeeper* and *Mana
 
 A place uses material: a workshop, a kitchen, a site. It says which store supplies it, who approves, and who works there.
 By default the goods go to the location *Material Used* and leave your stock. For a van or site store that you count, choose
-its own stock location instead. After installing there is one place, *General use*, for each company with a warehouse.
+its own stock location instead. If a place has people, only they, its approver and the store can ask for it. After installing there is one place, *General use*, for each company with a warehouse. It has no approver and
+is open to everyone: give it an approver, or archive it, if every request must be approved.
 
 ## Good to know
 
@@ -34,6 +35,10 @@ its own stock location instead. After installing there is one place, *General us
 - If a transfer is cancelled, or validated without a backorder, the open part goes back to the store.
 - A cancelled purchase counts as missing again. Cancelling a request or closing an item does not cancel a purchase: the app
   names it on the request.
+- Nobody approves a request they asked for or sent, and the store can't change what was approved for itself. If an approver's
+  user is archived, requests wait for a manager.
+- With receipts in two or three steps, bought goods count as on their way until they are put away.
+- Kits can't be requested. Ask for their parts.
 - Returns use Odoo's own *Return*. They don't open the request again.
 
 ## Limits to know about

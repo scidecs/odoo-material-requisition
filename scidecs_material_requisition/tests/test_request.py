@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.fields import Command
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import Form, TransactionCase, tagged
 
 from .common import MatreqMixin
 
@@ -108,5 +108,80 @@ class TestMatreqRequest(MatreqMixin, TransactionCase):
     def test_place_checks(self):
         with self.assertRaises(ValidationError):
             self.place.location_id = self.store.lot_stock_id
-        self.assertEqual(self.place.location_id.usage, "inventory")
+        self.assertEqual(self.place.location_id.usage, "customer")
         self.assertEqual(self.place._picking_type(), self.free_place._picking_type(), "One kind of transfer for each store")
+
+    def test_nobody_waves_through_what_they_sent(self):
+        request = self._request((self.bolt, 1), place=self.place, user=self.keeper, requester_id=self.approver.id)
+        self.assertEqual((request.state, request.sent_by_id), ("submitted", self.keeper), "Naming the approver as the one who asks is no way around the approval")
+        for user in (self.keeper, self.approver):
+            with self.assertRaises(AccessError):
+                request.with_user(user).action_approve()
+        request = self._request((self.bolt, 1), place=self.place, user=self.manager, requester_id=self.asker.id)
+        with self.assertRaises(AccessError):
+            request.with_user(self.manager).action_approve()
+        request.with_user(self.approver).action_approve()
+
+    def test_store_cant_change_its_own_approved_request(self):
+        self.place.member_ids |= self.keeper
+        request = self._request((self.bolt, 1), ("Blue tape", 1), place=self.place, user=self.keeper)
+        request.with_user(self.approver).action_approve()
+        bolts, tape = request.line_ids
+        for values in ({"product_id": self.paint.id}, {"quantity": 50}):
+            with self.assertRaises(UserError):
+                bolts.write(values)
+        with self.assertRaises(UserError):
+            tape.write({"product_id": self.paint.id, "quantity": 9})
+        tape.product_id = self.paint
+        other = self._request((self.bolt, 1), place=self.place)
+        other.with_user(self.approver).action_approve()
+        other.with_user(self.keeper).line_ids.quantity = 2
+        self.assertIn(self.approver.partner_id, other.sudo().message_ids[0].partner_ids | other.sudo().message_ids[0].notified_partner_ids, "The approver hears of the change")
+
+    def test_approver_who_left(self):
+        waiting = self._request((self.bolt, 1), place=self.place)
+        self.approver.active = False
+        request = self._request((self.bolt, 1), place=self.place)
+        self.assertEqual(request.state, "submitted")
+        self.assertFalse(request.sudo().activity_ids)
+        request.with_user(self.manager).action_approve()
+        self.place.approver_id = self.stranger
+        waiting.with_user(self.stranger).line_ids.quantity = 1
+        waiting.with_user(self.stranger).action_approve()
+        self.assertEqual(waiting.state, "approved", "The new approver takes over what is waiting")
+
+    def test_people_of_a_place(self):
+        with self.assertRaises(UserError):
+            self._request((self.bolt, 1), place=self.place, user=self.stranger)
+        draft = self._request((self.bolt, 1), user=self.stranger, submit=False)
+        with self.assertRaises(UserError):
+            draft.place_id = self.place
+        may = self.env["matreq.place"].with_user(self.stranger).search([("may_ask", "=", True)])
+        self.assertIn(self.free_place, may)
+        self.assertNotIn(self.place, may)
+        self.assertIn(self.place, self.env["matreq.place"].with_user(self.asker).search([("may_ask", "=", True)]))
+        self.assertIn(self.place, self.env["matreq.place"].with_user(self.keeper).search([("may_ask", "=", True)]))
+
+    def test_colleague_copies(self):
+        request = self._request((self.bolt, 3), place=self.place)
+        copy = request.with_user(self.colleague).copy()
+        self.assertEqual((copy.requester_id, copy.line_ids.quantity, copy.sent_by_id), (self.colleague, 3, self.env["res.users"]))
+
+    def test_unit_stays_when_the_store_picks_the_product(self):
+        request = self._request(("Screws", 2), submit=False)
+        request.line_ids.uom_id = self.dozen
+        request.action_submit()
+        with Form(request.with_user(self.keeper)) as form:
+            with form.line_ids.edit(0) as line:
+                line.product_id = self.bolt
+        self.assertEqual((request.line_ids.product_id, request.line_ids.uom_id, request.line_ids.quantity), (self.bolt, self.dozen, 2))
+
+    def test_form_of_staff(self):
+        """A new request typed in the browser by somebody without any role."""
+        form = Form(self.env["matreq.request"].with_user(self.asker))
+        self.assertEqual(form.place_id, self.place)
+        with form.line_ids.new() as line:
+            line.product_id = self.bolt
+            line.quantity = 7
+        request = form.save()
+        self.assertEqual((request.line_ids.quantity, request.line_ids.uom_id), (7, self.unit))

@@ -3,6 +3,9 @@
 from odoo import models, release
 from odoo.exceptions import AccessError
 
+STORE = "scidecs_material_requisition.group_matreq_store"
+MANAGER = "scidecs_material_requisition.group_matreq_manager"
+
 ODOO_MAJOR = int(str(release.version_info[0]).split("~")[-1].split(".")[0])
 
 # Odoo 19+ ignores ``_sql_constraints``; ``models.Constraint`` does not exist on

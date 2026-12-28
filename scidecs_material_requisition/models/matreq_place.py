@@ -2,7 +2,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
-from .compat import use_new_icons
+from .compat import STORE, use_new_icons
 
 
 class MatreqPlace(models.Model):
@@ -16,13 +16,15 @@ class MatreqPlace(models.Model):
     warehouse_id = fields.Many2one("stock.warehouse", string="Supplied by", required=True, compute="_compute_warehouse_id", store=True, readonly=False,
                                    precompute=True, domain="[('company_id', '=', company_id)]", help="The store that hands the material out.")
     location_id = fields.Many2one("stock.location", string="Goods Go to", required=True, compute="_compute_location_id", store=True, readonly=False,
-                                  precompute=True, domain="[('usage', 'in', ('internal', 'inventory', 'production', 'customer')), ('company_id', 'in', (company_id, False))]",
+                                  precompute=True, domain="[('usage', 'in', ('internal', 'production', 'customer')), ('company_id', 'in', (company_id, False))]",
                                   help="'Material Used' takes the goods out of stock when they are handed over. "
                                        "Choose a stock location instead if the place keeps its own stock that you count.")
     approver_id = fields.Many2one("res.users", string="Approver", domain=[("share", "=", False)],
-                                  help="Requests wait for this person. Empty: they go straight to the store.")
+                                  help="Requests wait for this person. Empty: they go straight to the store, for everyone who may ask for this place.")
     member_ids = fields.Many2many("res.users", "matreq_place_member_rel", "place_id", "user_id", string="People", domain=[("share", "=", False)],
-                                  help="They see every request of this place, and it is filled in when they ask for something.")
+                                  help="They see every request of this place, and it is filled in when they ask for something. "
+                                       "Empty: every employee may ask for this place.")
+    may_ask = fields.Boolean(compute="_compute_may_ask", search="_search_may_ask")
     request_count = fields.Integer(compute="_compute_request_count")
 
     @api.depends("company_id")
@@ -36,6 +38,20 @@ class MatreqPlace(models.Model):
         for place in self:
             if not place.location_id or place.location_id.company_id not in (place.company_id, self.env["res.company"]):
                 place.location_id = self._used_location(place.company_id)
+
+    @api.depends("member_ids", "approver_id")
+    @api.depends_context("uid")
+    def _compute_may_ask(self):
+        store = self.env.user.has_group(STORE)
+        for place in self:
+            place.may_ask = store or not place.member_ids or self.env.user in place.member_ids | place.approver_id
+
+    @api.model
+    def _search_may_ask(self, operator, value):
+        """Only used by the choice of places on a request: ('may_ask', '=', True)."""
+        if self.env.user.has_group(STORE):
+            return [(1, "=", 1)]
+        return ["|", "|", ("member_ids", "=", False), ("member_ids", "in", [self.env.uid]), ("approver_id", "=", self.env.uid)]
 
     def _compute_request_count(self):
         for place in self:
@@ -68,9 +84,11 @@ class MatreqPlace(models.Model):
         """One location for each company where handed over goods are counted as used."""
         if not company:
             return self.env["stock.location"]
+        # Not an "inventory" location: from Odoo 19 that means scrap, where a transfer can't be done in part or returned.
+        # Not "production" either: Manufacturing takes the first one it finds as its own.
         location = self.env["stock.location"].sudo().search([("matreq_used", "=", True), ("company_id", "=", company.id)], limit=1)
         return location or self.env["stock.location"].sudo().create({
-            "name": self.env._("Material Used"), "usage": "inventory", "company_id": company.id, "location_id": False, "matreq_used": True})
+            "name": self.env._("Material Used"), "usage": "customer", "company_id": company.id, "location_id": False, "matreq_used": True})
 
     def _picking_type(self):
         """The store's own kind of transfer, so that these show up as one tile in Inventory. Odoo's internal type is often switched off."""
