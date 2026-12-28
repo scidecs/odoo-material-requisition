@@ -1,2 +1,18 @@
 id,name,model_id,group_id/id,operation,domain
-access_matreq_usage_settings,matreq.usage.settings,matreq.usage.settings,base.group_system,crud,
+access_matreq_usage_settings,matreq usage settings,matreq.usage.settings,base.group_system,crud,
+access_matreq_place_user,matreq place user,matreq.place,base.group_user,r,
+access_matreq_place_manager,matreq place manager,matreq.place,scidecs_material_requisition.group_matreq_manager,crud,
+access_matreq_request_see,matreq.request staff see,matreq.request,base.group_user,r,"['|', '|', '|', ('requester_id', '=', user.id), ('approver_id', '=', user.id), ('place_id.approver_id', '=', user.id), ('place_id.member_ids', 'in', [user.id])]"
+access_matreq_request_change,matreq.request staff change,matreq.request,base.group_user,u,"['|', ('requester_id', '=', user.id), ('approver_id', '=', user.id)]"
+access_matreq_request_own,matreq.request staff own,matreq.request,base.group_user,cd,"[('requester_id', '=', user.id)]"
+access_matreq_request_store,matreq.request store,matreq.request,scidecs_material_requisition.group_matreq_store,crud,
+access_matreq_line_see,matreq.line staff see,matreq.line,base.group_user,r,"['|', '|', '|', ('request_id.requester_id', '=', user.id), ('request_id.approver_id', '=', user.id), ('request_id.place_id.approver_id', '=', user.id), ('request_id.place_id.member_ids', 'in', [user.id])]"
+access_matreq_line_change,matreq.line staff change,matreq.line,base.group_user,u,"['|', ('request_id.requester_id', '=', user.id), ('request_id.approver_id', '=', user.id)]"
+access_matreq_line_own,matreq.line staff own,matreq.line,base.group_user,cd,"[('request_id.requester_id', '=', user.id)]"
+access_matreq_line_store,matreq.line store,matreq.line,scidecs_material_requisition.group_matreq_store,crud,
+access_matreq_reason_user,matreq reason,matreq.reason,base.group_user,cru,
+access_matreq_supply_store,matreq supply,matreq.supply,scidecs_material_requisition.group_matreq_store,cru,
+access_matreq_supply_line_store,matreq supply line,matreq.supply.line,scidecs_material_requisition.group_matreq_store,crud,
+rule_matreq_place_company,matreq.place company,matreq.place,,crud,"[('company_id', 'in', company_ids)]"
+rule_matreq_request_company,matreq.request company,matreq.request,,crud,"[('company_id', 'in', company_ids)]"
+rule_matreq_line_company,matreq.line company,matreq.line,,crud,"[('company_id', 'in', company_ids)]"

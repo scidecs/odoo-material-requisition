@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="group_matreq_store" model="res.groups">
+        <field name="name">Material Requests: Storekeeper</field>
+        <field name="implied_ids" eval="[(4, ref('base.group_user')), (4, ref('stock.group_stock_user'))]"/>
+        <field name="comment">Sees every request and supplies it. Includes Odoo's Inventory user rights. Buying also needs Odoo's Purchase rights. Asking for material needs no role: every employee can.</field>
+    </record>
+    <record id="group_matreq_manager" model="res.groups">
+        <field name="name">Material Requests: Manager</field>
+        <field name="implied_ids" eval="[(4, ref('group_matreq_store'))]"/>
+        <field name="comment">The same, sets up the places and can approve in place of an approver.</field>
+    </record>
+    <function model="res.groups" name="_matreq_group_heading"/>
+</odoo>

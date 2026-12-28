@@ -156,7 +156,9 @@ class ScidecsUsage(models.AbstractModel):
     @api.model
     def _stats(self):
         """Record counts for this app. Never names, amounts or other business data."""
-        return {}
+        count = lambda model, domain=(): self.env[model].sudo().with_context(active_test=False).search_count(list(domain))
+        return {"places": count("matreq.place"), "requests": count("matreq.request"), "items": count("matreq.line"),
+                "requests_done": count("matreq.request", [("state", "=", "done")]), "items_bought": count("matreq.line", [("qty_bought", ">", 0)])}
 
     # ------------------------------------------------------------------ payload
     @api.model
