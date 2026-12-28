@@ -36,7 +36,7 @@ class MatreqSupply(models.TransientModel):
         can_buy = self.env.user.has_group(BUYER)
         supply = self.create({"company_id": lines.company_id.id, "can_buy": can_buy, "line_ids": [
             (0, 0, values) for values in self._plan(lines.sorted(lambda line: (line.priority != "1", line.date_needed, line.id)), can_buy)]})
-        return {"type": "ir.actions.act_window", "name": self.env._("Supply"), "res_model": self._name, "res_id": supply.id, "view_mode": "form", "target": "new"}
+        return {"type": "ir.actions.act_window", "name": self.env._("Supply"), "res_model": self._name, "res_id": supply.id, "view_mode": "form", "target": "new", "context": {"dialog_size": "extra-large"}}
 
     @api.model
     def _plan(self, lines, can_buy):

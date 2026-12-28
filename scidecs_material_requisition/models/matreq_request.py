@@ -2,7 +2,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
-from .compat import check_access, refuse_values, without_defaults
+from .compat import check_access, lock_new_items, refuse_values, use_new_icons, without_defaults
 
 STORE = "scidecs_material_requisition.group_matreq_store"
 MANAGER = "scidecs_material_requisition.group_matreq_manager"
@@ -39,6 +39,7 @@ class MatreqRequest(models.Model):
     can_approve = fields.Boolean(compute="_compute_can")
     can_supply = fields.Boolean(compute="_compute_can")
     can_edit = fields.Boolean(compute="_compute_can")
+    can_cancel = fields.Boolean(compute="_compute_can")
     picking_count = fields.Integer(compute="_compute_documents", compute_sudo=True, string="Transfers")
     purchase_count = fields.Integer(compute="_compute_documents", compute_sudo=True, string="Purchases")
 
@@ -66,7 +67,9 @@ class MatreqRequest(models.Model):
         for request in self:
             request.can_approve = request.state == "submitted" and request._may_decide(user)
             request.can_supply = request.state in OPEN and store
-            request.can_edit = request.state == "draft" and (store or request.requester_id == user)
+            mine = store or request.requester_id == user
+            request.can_cancel = request.state in ("draft", "submitted", "approved") and mine or request.state == "supply" and store
+            request.can_edit = request.state == "draft" and mine
 
     def _may_decide(self, user):
         """The approver, or a manager in the approver's place. Nobody decides about an own request."""
@@ -76,6 +79,13 @@ class MatreqRequest(models.Model):
         for request in self:
             request.picking_count = len(request.line_ids.move_ids.picking_id)
             request.purchase_count = len(request.line_ids.purchase_line_ids.order_id)
+
+    @api.model
+    def _get_view(self, view_id=None, view_type="form", **options):
+        arch, view = super()._get_view(view_id, view_type, **options)
+        use_new_icons(arch)
+        lock_new_items(arch)
+        return arch, view
 
     # ------------------------------------------------------------------ records
     @api.model_create_multi

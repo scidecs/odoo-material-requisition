@@ -38,18 +38,18 @@
                     <button name="action_refuse" type="object" string="Refuse" invisible="not can_approve"/>
                     <button name="action_supply" type="object" string="Supply" class="btn-primary" invisible="not can_supply"/>
                     <button name="action_draft" type="object" string="Back to Draft" invisible="state not in ('refused', 'cancelled')"/>
-                    <button name="action_cancel" type="object" string="Cancel Request" invisible="state not in ('draft', 'submitted', 'approved') and not (state == 'supply' and can_supply)" confirm="Cancel this request?"/>
+                    <button name="action_cancel" type="object" string="Cancel Request" invisible="not can_cancel or not id" confirm="Cancel this request?"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,submitted,approved,supply,done"/>
                 </header>
                 <sheet>
-                    <field name="can_edit" invisible="1"/><field name="can_approve" invisible="1"/><field name="can_supply" invisible="1"/>
+                    <field name="can_edit" invisible="1"/><field name="can_cancel" invisible="1"/><field name="id" invisible="1"/><field name="can_approve" invisible="1"/><field name="can_supply" invisible="1"/>
                     <field name="company_id" invisible="1"/>
                     <div class="oe_button_box" name="button_box">
                         <button name="action_pickings" type="object" class="oe_stat_button" icon="fa-truck" invisible="not picking_count" groups="stock.group_stock_user"><field name="picking_count" widget="statinfo" string="Transfers"/></button>
                         <button name="action_purchases" type="object" class="oe_stat_button" icon="fa-credit-card" invisible="not purchase_count" groups="purchase.group_purchase_user"><field name="purchase_count" widget="statinfo" string="Purchases"/></button>
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="state != 'refused'">Refused: <field name="refuse_reason" readonly="1" class="d-inline"/></div>
-                    <div class="oe_title"><h1 class="d-flex"><field name="priority" widget="priority" class="me-3" readonly="not can_edit and not can_supply"/><field name="name"/></h1></div>
+                    <div class="oe_title"><h1 class="d-flex"><field name="priority" widget="priority" class="me-3" readonly="not can_edit and not can_supply"/><field name="name" invisible="name == '/'"/><span invisible="name != '/'">New Request</span></h1></div>
                     <group>
                         <group>
                             <field name="place_id" readonly="not can_edit" options="{'no_create': True, 'no_open': True}"/>
@@ -71,10 +71,10 @@
                             <field name="uom_id" readonly="not parent.can_edit and not parent.can_supply" options="{'no_create': True, 'no_open': True}"/>
                             <field name="in_store"/>
                             <field name="qty_issued" optional="show" column_invisible="parent.state in ('draft', 'submitted', 'refused')"/>
-                            <field name="stage" widget="badge" decoration-info="stage in ('todo', 'rfq')" decoration-warning="stage in ('wait', 'order', 'part')" decoration-success="stage in ('ready', 'done')" decoration-danger="stage == 'closed'" column_invisible="parent.state in ('draft', 'submitted', 'refused')"/>
+                            <field name="stage" width="130px" widget="badge" decoration-info="stage in ('todo', 'rfq')" decoration-warning="stage in ('wait', 'order', 'part')" decoration-success="stage in ('ready', 'done')" decoration-danger="stage == 'closed'" column_invisible="parent.state in ('draft', 'submitted', 'refused')"/>
                             <field name="expected_on" optional="show" column_invisible="parent.state in ('draft', 'submitted', 'refused')"/>
                             <field name="close_reason" optional="hide"/>
-                            <button name="action_close" type="object" string="Close" title="This item will not be supplied" invisible="closed or not can_supply or stage == 'done'"/>
+                            <button name="action_close" type="object" string="Not Supplied" title="This item will not be supplied" invisible="closed or not can_supply or stage == 'done'"/>
                             <button name="action_reopen" type="object" string="Reopen" invisible="not closed" groups="scidecs_material_requisition.group_matreq_store"/>
                         </list>
                         <kanban>
@@ -155,11 +155,11 @@
         <field name="name">matreq.line.list</field>
         <field name="model">matreq.line</field>
         <field name="arch" type="xml">
-            <list string="Items to Supply" create="0" delete="0" action="action_open_request" type="object">
+            <list string="Items to Supply" default_order="priority desc, date_needed, id" create="0" delete="0" action="action_open_request" type="object">
                 <header><button name="action_supply" type="object" string="Supply Together" class="btn-primary"/></header>
-                <field name="priority" widget="priority" nolabel="1"/><field name="product_id"/><field name="description" optional="show"/>
-                <field name="quantity" sum="Total"/><field name="uom_id"/><field name="in_store"/><field name="qty_issued" optional="hide"/>
-                <field name="place_id"/><field name="requester_id" optional="hide"/><field name="request_id" string="Request"/><field name="date_needed"/><field name="expected_on" optional="show"/>
+                <field name="priority" widget="priority" nolabel="1"/><field name="display_name" string="Item"/>
+                <field name="quantity"/><field name="uom_id"/><field name="in_store"/><field name="qty_issued" optional="hide"/>
+                <field name="place_id"/><field name="requester_id" optional="hide"/><field name="request_id" string="Request" optional="hide"/><field name="date_needed"/><field name="expected_on" optional="show"/>
                 <field name="stage" widget="badge" decoration-info="stage in ('todo', 'rfq')" decoration-warning="stage in ('wait', 'order', 'part')" decoration-success="stage in ('ready', 'done')" decoration-danger="stage == 'closed'"/>
             </list>
         </field>

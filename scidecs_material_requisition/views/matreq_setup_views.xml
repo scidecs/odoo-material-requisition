@@ -55,12 +55,28 @@
                     <list editable="bottom" create="0" delete="0">
                         <field name="can_buy" column_invisible="1"/>
                         <field name="line_id" readonly="1" force_save="1" options="{'no_open': True}"/>
-                        <field name="request_id" optional="show" options="{'no_open': True}"/>
+                        <field name="request_id" optional="hide" options="{'no_open': True}"/>
                         <field name="need"/><field name="uom_id" options="{'no_open': True}"/><field name="in_store"/><field name="on_the_way" optional="show"/>
                         <field name="missing" decoration-danger="missing &gt; 0"/>
                         <field name="buy" column_invisible="not parent.can_buy"/>
                         <field name="vendor_id" column_invisible="not parent.can_buy" required="buy &gt; 0 and can_buy" options="{'no_create_edit': True}"/>
                     </list>
+                    <kanban create="0" delete="0">
+                        <templates>
+                            <t t-name="card">
+                                <div class="fw-bold"><field name="line_id"/></div>
+                                <div>Needed <field name="need"/> <field name="uom_id"/>, in store <field name="in_store"/></div>
+                                <div invisible="missing == 0">Missing <field name="missing"/>, buy <field name="buy"/> <field name="vendor_id"/></div>
+                            </t>
+                        </templates>
+                    </kanban>
+                    <form>
+                        <group>
+                            <field name="can_buy" invisible="1"/>
+                            <field name="line_id" readonly="1" force_save="1" options="{'no_open': True}"/><field name="need"/><field name="uom_id" options="{'no_open': True}"/><field name="in_store"/><field name="on_the_way"/><field name="missing"/>
+                            <field name="buy" invisible="not can_buy"/><field name="vendor_id" invisible="not can_buy" required="buy &gt; 0 and can_buy" options="{'no_create_edit': True}"/>
+                        </group>
+                    </form>
                 </field>
                 <footer><button name="action_confirm" type="object" string="Supply" class="btn-primary"/><button string="Back" special="cancel" class="btn-secondary"/></footer>
             </form>

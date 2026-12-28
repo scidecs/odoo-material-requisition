@@ -2,6 +2,8 @@
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
+from .compat import use_new_icons
+
 
 class MatreqPlace(models.Model):
     _name = "matreq.place"
@@ -46,6 +48,12 @@ class MatreqPlace(models.Model):
                 raise ValidationError(self.env._("The store and the location of %s must belong to its company.", place.name))
             if place.location_id == place.warehouse_id.lot_stock_id:
                 raise ValidationError(self.env._("The goods of %s can't go to the location they come from.", place.name))
+
+    @api.model
+    def _get_view(self, view_id=None, view_type="form", **options):
+        arch, view = super()._get_view(view_id, view_type, **options)
+        use_new_icons(arch)
+        return arch, view
 
     def write(self, vals):
         if "company_id" in vals:

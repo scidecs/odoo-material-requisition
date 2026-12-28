@@ -32,12 +32,21 @@ OWN_GROUPS_FIELD = "group_ids" if ODOO_MAJOR >= 19 else "groups_id"
 QTY_DIGITS = "Product Unit" if ODOO_MAJOR >= 19 else "Product Unit of Measure"
 
 # Odoo 20 draws icons with another font, under other names.
-NEW_ICONS = {} if ODOO_MAJOR >= 20 else {}
+NEW_ICONS = {"fa-truck": "local_shipping", "fa-credit-card": "credit_card", "fa-list": "format_list_bulleted"} if ODOO_MAJOR >= 20 else {}
 
 
 def use_new_icons(arch):
     for button in arch.xpath("//button[@icon]"):
         button.set("icon", NEW_ICONS.get(button.get("icon"), button.get("icon")))
+
+
+def lock_new_items(arch):
+    """Who may add or delete an item is an option of the field up to Odoo 19, and an attribute of it in 20."""
+    if ODOO_MAJOR >= 20:
+        for field in arch.xpath("//field[@name='line_ids'][contains(@options, 'can_edit')]"):
+            field.attrib.pop("options")
+            field.set("create", "can_edit")
+            field.set("delete", "can_edit")
 
 
 def refuse_values(records, vals, protected=()):
