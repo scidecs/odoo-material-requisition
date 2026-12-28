@@ -3,6 +3,7 @@ from odoo.exceptions import AccessError, UserError
 from odoo.fields import Command
 from odoo.tests import Form, TransactionCase, tagged
 
+from ..models.compat import ODOO_MAJOR
 from .common import MatreqMixin
 
 
@@ -253,19 +254,18 @@ class TestMatreqSupply(MatreqMixin, TransactionCase):
         picking.with_context(skip_backorder=True).button_validate()
         self.assertEqual((request.line_ids.mapped("stage"), request.state, self._left(self.paint)), (["done", "ready"], "supply", 5))
 
-    def test_return_window(self):
-        if "stock.return.picking" not in self.env:
-            self.skipTest("Odoo 20 has no return window")
-        self._stock(self.bolt, 5)
-        request = self._request((self.bolt, 5))
-        self._supply(request)
-        picking = request.sudo().line_ids.move_ids.picking_id
-        self._hand_over(picking)
-        with Form(self.env["stock.return.picking"].with_context(active_id=picking.id, active_ids=picking.ids, active_model="stock.picking")) as form:
-            with form.product_return_moves.edit(0) as line:
-                line.quantity = 2
-        window = form.save() if form.id is None else form.record if hasattr(form, "record") else self.env["stock.return.picking"].browse(form.id)
-        self.assertEqual(window.product_return_moves.mapped("quantity"), [2], "Odoo offers the goods for return")
+    if ODOO_MAJOR < 20:  # 20 has no return window
+        def test_return_window(self):
+            self._stock(self.bolt, 5)
+            request = self._request((self.bolt, 5))
+            self._supply(request)
+            picking = request.sudo().line_ids.move_ids.picking_id
+            self._hand_over(picking)
+            with Form(self.env["stock.return.picking"].with_context(active_id=picking.id, active_ids=picking.ids, active_model="stock.picking")) as form:
+                with form.product_return_moves.edit(0) as line:
+                    line.quantity = 2
+            window = form.save() if form.id is None else form.record if hasattr(form, "record") else self.env["stock.return.picking"].browse(form.id)
+            self.assertEqual(window.product_return_moves.mapped("quantity"), [2], "Odoo offers the goods for return")
 
     def test_receipt_in_two_steps_is_not_bought_twice(self):
         self.store.reception_steps = "two_steps"
@@ -294,19 +294,18 @@ class TestMatreqSupply(MatreqMixin, TransactionCase):
         self.assertEqual((line.qty_reserved, line.qty_incoming, line.expected_on, line.stage), (6, 0, False, "wait"))
         self.assertEqual(self._open(request, self.buyer).line_ids.missing, 4)
 
-    def test_merged_quotations_keep_the_link(self):
-        if not hasattr(type(self.env["purchase.order"]), "_prepare_grouped_data"):
-            self.skipTest("Odoo 17 can't merge quotations")
-        first, second = self._request((self.bolt, 3)), self._request((self.bolt, 4), (self.bolt, 5))
-        self._supply(first)
-        self._supply(second)
-        orders = (first | second).sudo().line_ids.purchase_line_ids.order_id
-        self.assertEqual(len(orders), 2)
-        days = {line.matreq_line_id: line.date_planned for line in orders.order_line}
-        orders.with_user(self.buyer).action_merge()
-        self.assertEqual((first | second).line_ids.mapped("qty_bought"), [3, 4, 5])
-        kept = (first | second).sudo().line_ids.purchase_line_ids
-        self.assertEqual((len(kept.order_id), {line.matreq_line_id: line.date_planned for line in kept}), (1, days))
+    if ODOO_MAJOR >= 18:  # 17 can't merge quotations
+        def test_merged_quotations_keep_the_link(self):
+            first, second = self._request((self.bolt, 3)), self._request((self.bolt, 4), (self.bolt, 5))
+            self._supply(first)
+            self._supply(second)
+            orders = (first | second).sudo().line_ids.purchase_line_ids.order_id
+            self.assertEqual(len(orders), 2)
+            days = {line.matreq_line_id: line.date_planned for line in orders.order_line}
+            orders.with_user(self.buyer).action_merge()
+            self.assertEqual((first | second).line_ids.mapped("qty_bought"), [3, 4, 5])
+            kept = (first | second).sudo().line_ids.purchase_line_ids
+            self.assertEqual((len(kept.order_id), {line.matreq_line_id: line.date_planned for line in kept}), (1, days))
 
     def test_order_gets_the_terms_of_the_vendor(self):
         self.vendor.write({"property_supplier_payment_term_id": self.env.ref("account.account_payment_term_30days").id, "buyer_id": self.keeper.id})
