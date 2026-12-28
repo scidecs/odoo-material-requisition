@@ -294,6 +294,19 @@ class TestMatreqSupply(MatreqMixin, TransactionCase):
         self.assertEqual((line.qty_reserved, line.qty_incoming, line.expected_on, line.stage), (6, 0, False, "wait"))
         self.assertEqual(self._open(request, self.buyer).line_ids.missing, 4)
 
+    if ODOO_MAJOR >= 20:  # the Return button makes the transfer at once
+        def test_return_button(self):
+            self._stock(self.bolt, 5)
+            request = self._request((self.bolt, 5))
+            self._supply(request)
+            picking = request.sudo().line_ids.move_ids.picking_id
+            self._hand_over(picking)
+            back = self.env["stock.picking"].browse(picking.action_return()["res_id"])
+            back.action_return_all()
+            back.move_ids.picked = True
+            back.button_validate()
+            self.assertEqual((back.state, self._left(self.bolt), request.state, request.line_ids.qty_issued), ("done", 5, "done", 5))
+
     if ODOO_MAJOR >= 18:  # 17 can't merge quotations
         def test_merged_quotations_keep_the_link(self):
             first, second = self._request((self.bolt, 3)), self._request((self.bolt, 4), (self.bolt, 5))
