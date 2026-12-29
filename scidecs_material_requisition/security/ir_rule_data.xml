@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rule_matreq_request_company" model="ir.rule">
+        <field name="name">matreq.request: own companies</field>
+        <field name="model_id" ref="model_matreq_request"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_matreq_request_see" model="ir.rule">
+        <field name="name">matreq.request: staff, see</field>
+        <field name="model_id" ref="model_matreq_request"/>
+        <field name="domain_force">['|', '|', '|', ('requester_id', '=', user.id), ('approver_id', '=', user.id), ('place_id.approver_id', '=', user.id), ('place_id.member_ids', 'in', [user.id])]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_matreq_request_change" model="ir.rule">
+        <field name="name">matreq.request: staff, change</field>
+        <field name="model_id" ref="model_matreq_request"/>
+        <field name="domain_force">['|', '|', ('requester_id', '=', user.id), ('approver_id', '=', user.id), ('place_id.approver_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_matreq_request_own" model="ir.rule">
+        <field name="name">matreq.request: staff, own</field>
+        <field name="model_id" ref="model_matreq_request"/>
+        <field name="domain_force">[('requester_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="rule_matreq_request_store" model="ir.rule">
+        <field name="name">matreq.request: store sees all</field>
+        <field name="model_id" ref="model_matreq_request"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('scidecs_material_requisition.group_matreq_store'))]"/>
+    </record>
+    <record id="rule_matreq_line_company" model="ir.rule">
+        <field name="name">matreq.line: own companies</field>
+        <field name="model_id" ref="model_matreq_line"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_matreq_line_see" model="ir.rule">
+        <field name="name">matreq.line: staff, see</field>
+        <field name="model_id" ref="model_matreq_line"/>
+        <field name="domain_force">['|', '|', '|', ('request_id.requester_id', '=', user.id), ('request_id.approver_id', '=', user.id), ('request_id.place_id.approver_id', '=', user.id), ('request_id.place_id.member_ids', 'in', [user.id])]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_matreq_line_change" model="ir.rule">
+        <field name="name">matreq.line: staff, change</field>
+        <field name="model_id" ref="model_matreq_line"/>
+        <field name="domain_force">['|', '|', ('request_id.requester_id', '=', user.id), ('request_id.approver_id', '=', user.id), ('request_id.place_id.approver_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_matreq_line_own" model="ir.rule">
+        <field name="name">matreq.line: staff, own</field>
+        <field name="model_id" ref="model_matreq_line"/>
+        <field name="domain_force">[('request_id.requester_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+        <field name="perm_read" eval="False"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="rule_matreq_line_store" model="ir.rule">
+        <field name="name">matreq.line: store sees all</field>
+        <field name="model_id" ref="model_matreq_line"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('scidecs_material_requisition.group_matreq_store'))]"/>
+    </record>
+    <record id="rule_matreq_place_company" model="ir.rule">
+        <field name="name">matreq.place: own companies</field>
+        <field name="model_id" ref="model_matreq_place"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>
