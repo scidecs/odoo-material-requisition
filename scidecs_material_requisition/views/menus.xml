@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_scidecs_material_requisition_root" name="Material Requests" sequence="142" groups="base.group_user" web_icon="scidecs_material_requisition,static/description/icon.png"/>
+    <menuitem id="menu_matreq_mine" name="My Requests" parent="menu_scidecs_material_requisition_root" action="action_matreq_mine" sequence="10"/>
+    <menuitem id="menu_matreq_approve" name="To Approve" parent="menu_scidecs_material_requisition_root" action="action_matreq_approve" sequence="20"/>
+    <menuitem id="menu_matreq_line" name="Items to Supply" parent="menu_scidecs_material_requisition_root" action="action_matreq_line" groups="group_matreq_store" sequence="30"/>
+    <menuitem id="menu_matreq_all" name="All Requests" parent="menu_scidecs_material_requisition_root" action="action_matreq_all" groups="group_matreq_store" sequence="40"/>
+    <menuitem id="menu_matreq_place" name="Places" parent="menu_scidecs_material_requisition_root" action="action_matreq_place" groups="group_matreq_manager" sequence="50"/>
+</odoo>
