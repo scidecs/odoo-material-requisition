@@ -1,0 +1,9 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_matreq_usage_settings,matreq usage settings,model_matreq_usage_settings,base.group_system,1,1,1,1
+access_matreq_place_user,matreq place user,model_matreq_place,base.group_user,1,0,0,0
+access_matreq_place_manager,matreq place manager,model_matreq_place,scidecs_material_requisition.group_matreq_manager,1,1,1,1
+access_matreq_request_user,matreq request user,model_matreq_request,base.group_user,1,1,1,1
+access_matreq_line_user,matreq line user,model_matreq_line,base.group_user,1,1,1,1
+access_matreq_reason_user,matreq reason user,model_matreq_reason,base.group_user,1,1,1,0
+access_matreq_supply_store,matreq supply store,model_matreq_supply,scidecs_material_requisition.group_matreq_store,1,1,1,0
+access_matreq_supply_line_store,matreq supply line store,model_matreq_supply_line,scidecs_material_requisition.group_matreq_store,1,1,1,1
